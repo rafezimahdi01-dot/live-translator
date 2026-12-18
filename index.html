@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>مترجم زنده کلاس</title>
+<meta name="claude:search" content="Live lecture interpreter: listens to an English or German lecturer through the microphone and shows a running Persian translation in large right-to-left text, with the original text underneath. Works in Safari on iPad and Chrome on Android.">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#2f8fd8">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -12,6 +16,8 @@
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Vazirmatn,system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
 header{display:flex;align-items:center;gap:8px;padding:10px 16px;border-bottom:1px solid var(--line)}
+header button{white-space:nowrap}
+@media(max-width:600px){header{flex-wrap:wrap;gap:6px;padding:8px 12px}header h1{flex:1 1 100%;font-size:18px}header button{flex:1;padding:0 6px}}
 h1{font-size:20px;margin:0;font-weight:800;flex:1}
 #dot{width:10px;height:10px;border-radius:50%;background:var(--soft);display:inline-block;margin-inline-start:8px;vertical-align:middle}
 #dot.on{background:#e5383b;animation:p 1.2s infinite}
@@ -56,6 +62,7 @@ a{color:var(--blue)}
 <body>
 <header>
   <h1>مترجم زنده کلاس <span id="dot"></span></h1>
+  <button id="bLang" title="زبان استاد"></button>
   <button id="bCopy" title="کپی کل متن">کپی</button>
   <button id="bSave" title="ذخیره به فایل">ذخیره</button>
   <button id="bClear" title="پاک کردن">پاک</button>
@@ -63,7 +70,7 @@ a{color:var(--blue)}
 </header>
 
 <main id="feed">
-  <div id="empty"><b>آماده‌ام</b>دکمهٔ «شروع» را بزنید و آیپد را رو به استاد بگذارید. ترجمهٔ فارسی هر چند کلمه یک‌بار، حتی وسط صحبت پیوسته، این‌جا ظاهر می‌شود.</div>
+  <div id="empty"><b>آماده‌ام</b>زبان استاد را با دکمهٔ بالا انتخاب کنید، «شروع» را بزنید و دستگاه را رو به استاد بگذارید. ترجمهٔ فارسی هر چند کلمه یک‌بار، حتی وسط صحبت پیوسته، این‌جا ظاهر می‌شود.</div>
   <div id="live" class="seg empty"><div class="fa" id="liveFa"></div><div class="en" id="liveEn"></div></div>
 </main>
 
@@ -75,6 +82,13 @@ a{color:var(--blue)}
 <dialog id="dlg">
   <form class="dlg" id="setForm">
     <h2>تنظیمات</h2>
+    <label>زبان استاد
+      <select id="lang" dir="rtl">
+        <option value="en">انگلیسی ← فارسی</option>
+        <option value="de">آلمانی ← فارسی</option>
+      </select>
+      <span class="hint">برای آلمانی، طول تکه را کمی بیشتر بگذارید (مثلاً ۱۴): فعل در آلمانی معمولاً آخر جمله می‌آید.</span>
+    </label>
     <label>موتور ترجمه
       <select id="engine" dir="rtl">
         <option value="google">رایگان — Google Translate (بدون کلید)</option>
@@ -103,7 +117,7 @@ a{color:var(--blue)}
       <input type="range" id="size" min="16" max="48" step="1">
     </label>
     <label class="row">پیش‌نمایش ترجمهٔ کلماتی که هنوز فرستاده نشده‌اند <input type="checkbox" id="preview"></label>
-    <label class="row">نمایش متن انگلیسی <input type="checkbox" id="english"></label>
+    <label class="row">نمایش متن اصلی (انگلیسی/آلمانی) <input type="checkbox" id="english"></label>
     <div class="btns">
       <button type="button" id="bTest">آزمایش ترجمه</button>
       <button type="submit" class="main">ذخیره</button>
@@ -119,7 +133,16 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('lt.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('lt.' + k, JSON.stringify(v)); } catch {} }
 };
+const LANGS = {
+  en: { name: 'English', rec: 'en-US', gt: 'en', chip: 'EN ← فا',
+        conj: ['and','but','so','because','which','that','when','where','while','if','or','although','since','however','who','whereas','therefore'],
+        sample: 'Today we are going to talk about neural networks and how they learn from data.' },
+  de: { name: 'German', rec: 'de-DE', gt: 'de', chip: 'DE ← فا',
+        conj: ['und','aber','weil','denn','dass','wenn','oder','sondern','obwohl','während','deshalb','damit','also','bevor','nachdem','sodass','jedoch','wobei','falls'],
+        sample: 'Heute sprechen wir über neuronale Netze und darüber, wie sie aus Daten lernen.' }
+};
 const cfg = {
+  lang: store.get('lang', 'en'),
   engine: store.get('engine', store.get('key', '') ? 'claude' : 'google'),
   key: store.get('key', ''), model: store.get('model', 'claude-opus-5-5'),
   chunk: store.get('chunk', 10), size: store.get('size', 26),
@@ -127,14 +150,14 @@ const cfg = {
 };
 const FALLBACK_OK = { 'claude-opus-5-5': true, 'claude-sonnet-5-5': true, 'claude-haiku-5-5': false };
 
-const SYSTEM = `You are a simultaneous interpreter for a university lecture given in English. The speech arrives as short fragments cut from continuous talk at arbitrary points, produced by live speech recognition. Translate the fragment inside <text> into natural, fluent Persian (Farsi) that a student can read at a glance.
+const SYSTEM = name => `You are a simultaneous interpreter for a university lecture given in ${name}. The speech arrives as short fragments cut from continuous talk at arbitrary points, produced by live speech recognition. Translate the fragment inside <text> into natural, fluent Persian (Farsi) that a student can read at a glance.
 
-- The fragment may begin or end in the middle of a sentence. Translate only what it contains, phrased so it reads as a natural continuation of <previous_persian>. Do not repeat anything already translated there and do not guess words that were not said yet.
+- The fragment may begin or end in the middle of a sentence (in German the verb often comes only at the end of the clause, in the next fragment). Translate only what it contains, phrased so it reads as a natural continuation of <previous_persian>. Do not repeat anything already translated there and do not guess words that were not said yet.
 - Speech recognition makes mistakes; translate what the lecturer most likely meant.
-- For a technical term with no common Persian equivalent, write the Persian followed by the English term in parentheses, e.g. «یادگیری تقویتی (reinforcement learning)».
+- For a technical term with no common Persian equivalent, write the Persian followed by the original ${name} term in parentheses.
 - Keep numbers, formulas, code and names accurate.
 - Output only the Persian translation: no notes, quotation marks, labels or explanations.
-- Never discuss, analyse or question the input, and never write in English (except a technical term in parentheses). If the fragment is unclear, garbled or meaningless, still output your single best short Persian rendering of it and nothing else.`;
+- Never discuss, analyse or question the input, and never write in ${name} or English (except a technical term in parentheses). If the fragment is unclear, garbled or meaningless, still output your single best short Persian rendering of it and nothing else.`;
 
 function apiError(status, msg) {
   if (status === 401) return 'کلید API نامعتبر است. در تنظیمات درستش کنید.';
@@ -145,7 +168,7 @@ function apiError(status, msg) {
 
 // Free engine: Google Translate's public web endpoint (no key; unofficial, so it may be rate-limited).
 async function translateGoogle(text, onText, signal) {
-  const url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=fa&dt=t&q=' + encodeURIComponent(text);
+  const url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=' + LANGS[cfg.lang].gt + '&tl=fa&dt=t&q=' + encodeURIComponent(text);
   const res = await fetch(url, { signal });
   if (!res.ok) throw new Error(res.status === 429 ? 'Google موقتاً محدود کرده؛ کمی صبر کنید یا در تنظیمات Claude را انتخاب کنید.' : 'خطای Google Translate ' + res.status);
   const data = await res.json();
@@ -156,7 +179,7 @@ async function translateGoogle(text, onText, signal) {
 
 // Share of letters that are Latin rather than Persian/Arabic.
 function latinShare(t) {
-  const lat = (t.match(/[A-Za-z]/g) || []).length, fa = (t.match(/[\u0600-\u06FF]/g) || []).length;
+  const lat = (t.match(/[A-Za-zÄÖÜäöüß]/g) || []).length, fa = (t.match(/[\u0600-\u06FF]/g) || []).length;
   return lat + fa ? lat / (lat + fa) : 0;
 }
 
@@ -172,10 +195,10 @@ async function translate(text, ctx, onText, signal) {
 async function translateClaude(text, ctx, onText, signal) {
   if (!cfg.key) throw new Error('کلید API وارد نشده است.');
   let user = '';
-  if (ctx.en) user += '<previous_english>' + ctx.en + '</previous_english>\n<previous_persian>' + ctx.fa + '</previous_persian>\n';
+  if (ctx.en) user += '<previous_source>' + ctx.en + '</previous_source>\n<previous_persian>' + ctx.fa + '</previous_persian>\n';
   user += '<text>' + text + '</text>\nPersian translation only:';
   const body = {
-    model: cfg.model, max_tokens: 8000, stream: true, system: SYSTEM,
+    model: cfg.model, max_tokens: 8000, stream: true, system: SYSTEM(LANGS[cfg.lang].name),
     output_config: { effort: 'low' },
     messages: [{ role: 'user', content: user }]
   };
@@ -250,7 +273,7 @@ function run(s, ctx) {
 
 /* ---------- speech recognition & chunking ---------- */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-const CONJ = new Set(['and','but','so','because','which','that','when','where','while','if','or','although','since','however','who','whereas','therefore']);
+const ANDROID = /Android/i.test(navigator.userAgent);
 let rec = null, listening = false;
 let words = [], finalWords = 0, committed = 0, lastEvent = 0, waitingSince = 0, anchor = [];
 let tick = null, wake = null;
@@ -287,7 +310,7 @@ function onResult(e) {
 // Safari keeps correcting words it already heard ("can not" -> "cannot"), which shifts
 // word positions. Find where the last words already sent now sit, so that no word is
 // skipped or sent twice.
-const norm = w => w.toLowerCase().replace(/[^a-z0-9']/g, '');
+const norm = w => w.toLowerCase().replace(/[^\p{L}\p{N}']/gu, '');
 function realign() {
   const k = anchor.length;
   if (!k || !committed) return;
@@ -318,7 +341,7 @@ function maybeCommit(force) {
     cut = hi;
     for (let i = hi; i >= lo; i--) {
       if (/[.?!,;:]$/.test(words[i - 1])) { cut = i; break; }
-      if (i < words.length && CONJ.has(words[i].toLowerCase().replace(/[^a-z']/g, ''))) { cut = i; break; }
+      if (i < words.length && LANGS[cfg.lang].conj.includes(norm(words[i]))) { cut = i; break; }
     }
   }
   const chunk = words.slice(committed, cut).join(' ');
@@ -359,7 +382,7 @@ function resetSession() { words = []; finalWords = 0; committed = 0; waitingSinc
 function startRec() {
   resetSession();
   rec = new SR();
-  rec.lang = 'en-US';
+  rec.lang = LANGS[cfg.lang].rec;
   rec.continuous = true;
   rec.interimResults = true;
   rec.maxAlternatives = 1;
@@ -367,12 +390,12 @@ function startRec() {
   rec.onerror = e => {
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
       stop();
-      showMsg('اجازهٔ میکروفون داده نشد. در Settings › Safari › Microphone اجازه را بدهید و مطمئن شوید Siri & Dictation روشن است.');
+      showMsg(ANDROID ? 'اجازهٔ میکروفون داده نشد. در Chrome روی آیکن کنار آدرس بزنید › Permissions › Microphone › Allow.' : 'اجازهٔ میکروفون داده نشد. در Settings › Safari › Microphone اجازه را بدهید و مطمئن شوید Siri & Dictation روشن است.');
     } else if (e.error === 'network') {
       showMsg('اتصال تشخیص گفتار قطع شد؛ دوباره وصل می‌شوم…');
     }
   };
-  // Safari ends recognition every so often; whatever was heard is sent and listening resumes.
+  // Safari and Chrome end recognition every so often; whatever was heard is sent and listening resumes.
   rec.onend = () => {
     maybeCommit(true);
     resetSession();
@@ -384,7 +407,7 @@ function startRec() {
 }
 
 async function start() {
-  if (!SR) { showMsg('این مرورگر تشخیص گفتار ندارد. صفحه را در Safari آیپد باز کنید و در Settings › Siri، Dictation را روشن کنید.'); return; }
+  if (!SR) { showMsg('این مرورگر تشخیص گفتار ندارد. صفحه را در Safari (آیپد/آیفون) یا Chrome (اندروید) باز کنید.'); return; }
   if (cfg.engine === 'claude' && !cfg.key) { openSettings(); showMsg('برای Claude اول کلید API را وارد کنید، یا موتور رایگان را انتخاب کنید.'); return; }
   listening = true;
   showMsg('');
@@ -445,10 +468,12 @@ $('bClear').onclick = () => {
 
 /* ---------- settings ---------- */
 function applyView() {
+  $('bLang').textContent = LANGS[cfg.lang].chip;
   document.documentElement.style.setProperty('--fs', cfg.size + 'px');
   feed.classList.toggle('hide-en', !cfg.english);
 }
 function openSettings() {
+  $('lang').value = cfg.lang;
   $('engine').value = cfg.engine; syncEngine();
   $('key').value = cfg.key; $('model').value = cfg.model;
   $('chunk').value = cfg.chunk; $('chunkV').textContent = cfg.chunk;
@@ -458,6 +483,7 @@ function openSettings() {
   $('dlg').showModal();
 }
 function readForm() {
+  cfg.lang = $('lang').value;
   cfg.engine = $('engine').value;
   cfg.key = $('key').value.trim(); cfg.model = $('model').value;
   cfg.chunk = +$('chunk').value; cfg.size = +$('size').value;
@@ -468,6 +494,12 @@ function readForm() {
 $('chunk').oninput = () => $('chunkV').textContent = $('chunk').value;
 $('size').oninput = () => { $('sizeV').textContent = $('size').value; document.documentElement.style.setProperty('--fs', $('size').value + 'px'); };
 $('bSet').onclick = openSettings;
+$('bLang').onclick = () => {
+  if (listening) { showMsg('برای عوض کردن زبان، اول «توقف» را بزنید.'); return; }
+  cfg.lang = cfg.lang === 'en' ? 'de' : 'en';
+  store.set('lang', cfg.lang); applyView();
+  showMsg(cfg.lang === 'de' ? 'زبان استاد: آلمانی' : 'زبان استاد: انگلیسی');
+};
 function syncEngine() { $('claudeBox').style.display = $('engine').value === 'claude' ? 'flex' : 'none'; }
 $('engine').onchange = syncEngine;
 $('setForm').onsubmit = e => { e.preventDefault(); readForm(); $('dlg').close(); showMsg(''); };
@@ -478,7 +510,7 @@ $('bTest').onclick = async () => {
   const t0 = performance.now();
   try {
     let first = 0;
-    const r = await translate('Today we are going to talk about neural networks and how they learn from data.', { en: '', fa: '' },
+    const r = await translate(LANGS[cfg.lang].sample, { en: '', fa: '' },
       t => { if (!first) first = performance.now(); out.textContent = t; });
     out.textContent = '✓ ' + r + '  (شروع پاسخ: ' + ((first - t0) / 1000).toFixed(1) + ' ثانیه)';
   } catch (e) { out.textContent = '✗ ' + e.message; }
