@@ -252,7 +252,7 @@ function run(s, ctx) {
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const CONJ = new Set(['and','but','so','because','which','that','when','where','while','if','or','although','since','however','who','whereas','therefore']);
 let rec = null, listening = false;
-let words = [], finalWords = 0, committed = 0, lastEvent = 0, waitingSince = 0;
+let words = [], finalWords = 0, committed = 0, lastEvent = 0, waitingSince = 0, anchor = [];
 let tick = null, wake = null;
 let prevCtl = null, lastPrev = 0;
 
@@ -275,12 +275,29 @@ function onResult(e) {
   }
   words = full.split(/\s+/).filter(Boolean);
   finalWords = fin ? fin.split(/\s+/).filter(Boolean).length : 0;
+  realign();
   if (committed > words.length) committed = words.length;
   lastEvent = Date.now();
   if (!waitingSince && words.length > committed) waitingSince = Date.now();
   maybeCommit(false);
   showLive();
   preview();
+}
+
+// Safari keeps correcting words it already heard ("can not" -> "cannot"), which shifts
+// word positions. Find where the last words already sent now sit, so that no word is
+// skipped or sent twice.
+const norm = w => w.toLowerCase().replace(/[^a-z0-9']/g, '');
+function realign() {
+  const k = anchor.length;
+  if (!k || !committed) return;
+  let best = -1;
+  for (let p = Math.max(k, committed - 8); p <= Math.min(words.length, committed + 6); p++) {
+    let ok = true;
+    for (let j = 0; j < k && ok; j++) ok = norm(words[p - k + j]) === anchor[j];
+    if (ok && (best < 0 || Math.abs(p - committed) < Math.abs(best - committed))) best = p;
+  }
+  if (best >= 0) committed = best;
 }
 
 // Sends the next chunk once enough settled words have piled up. The lecturer never
@@ -306,6 +323,7 @@ function maybeCommit(force) {
   }
   const chunk = words.slice(committed, cut).join(' ');
   committed = cut;
+  anchor = words.slice(Math.max(0, cut - 3), cut).map(norm);
   waitingSince = words.length > committed ? Date.now() : 0;
   if (prevCtl) { prevCtl.abort(); prevCtl = null; }
   $('liveFa').textContent = '';
@@ -336,7 +354,7 @@ function preview() {
   }, ctl.signal).then(t => { if (!ctl.signal.aborted) el.textContent = t; }).catch(() => {});
 }
 
-function resetSession() { words = []; finalWords = 0; committed = 0; waitingSince = 0; }
+function resetSession() { words = []; finalWords = 0; committed = 0; waitingSince = 0; anchor = []; }
 
 function startRec() {
   resetSession();
@@ -359,7 +377,8 @@ function startRec() {
     maybeCommit(true);
     resetSession();
     showLive();
-    if (listening) setTimeout(() => { if (listening) { try { startRec(); } catch {} } }, 60);
+    // Restart at once so as few words as possible are lost; retry shortly if Safari refuses.
+    if (listening) { try { startRec(); } catch { setTimeout(() => { if (listening) { try { startRec(); } catch {} } }, 150); } }
   };
   rec.start();
 }
