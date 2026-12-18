@@ -75,6 +75,14 @@ a{color:var(--blue)}
 <dialog id="dlg">
   <form class="dlg" id="setForm">
     <h2>تنظیمات</h2>
+    <label>موتور ترجمه
+      <select id="engine" dir="rtl">
+        <option value="google">رایگان — Google Translate (بدون کلید)</option>
+        <option value="claude">Claude — کیفیت بهتر برای کلاس (نیاز به کلید API)</option>
+      </select>
+      <span class="hint">حالت رایگان سریع است و هزینه ندارد، ولی جمله‌های قبلی را در نظر نمی‌گیرد. اگر روزی کار نکرد، به Claude بروید.</span>
+    </label>
+    <div id="claudeBox" style="display:flex;flex-direction:column;gap:14px">
     <label>کلید API شرکت Anthropic
       <input type="password" id="key" autocomplete="off" placeholder="sk-ant-...">
       <span class="hint">از <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a> بسازید. فقط در همین مرورگرِ همین آیپد ذخیره می‌شود و مستقیم به Anthropic فرستاده می‌شود.</span>
@@ -86,6 +94,7 @@ a{color:var(--blue)}
         <option value="claude-haiku-5-5">Claude Haiku 5.5 — سریع‌ترین و ارزان‌ترین</option>
       </select>
     </label>
+    </div>
     <label>طول هر تکه برای ترجمه: <span id="chunkV"></span> کلمه
       <input type="range" id="chunk" min="5" max="20" step="1">
       <span class="hint">کمتر = ترجمهٔ زودتر ولی تکه‌تکه‌تر. اگر تا ۳ ثانیه تکه کامل نشود، همان مقدار فرستاده می‌شود.</span>
@@ -96,7 +105,7 @@ a{color:var(--blue)}
     <label class="row">پیش‌نمایش ترجمهٔ کلماتی که هنوز فرستاده نشده‌اند <input type="checkbox" id="preview"></label>
     <label class="row">نمایش متن انگلیسی <input type="checkbox" id="english"></label>
     <div class="btns">
-      <button type="button" id="bTest">آزمایش کلید</button>
+      <button type="button" id="bTest">آزمایش ترجمه</button>
       <button type="submit" class="main">ذخیره</button>
     </div>
     <div class="hint" id="testOut"></div>
@@ -111,6 +120,7 @@ const store = {
   set(k, v) { try { localStorage.setItem('lt.' + k, JSON.stringify(v)); } catch {} }
 };
 const cfg = {
+  engine: store.get('engine', store.get('key', '') ? 'claude' : 'google'),
   key: store.get('key', ''), model: store.get('model', 'claude-opus-5-5'),
   chunk: store.get('chunk', 10), size: store.get('size', 26),
   preview: store.get('preview', true), english: store.get('english', true)
@@ -132,7 +142,19 @@ function apiError(status, msg) {
   return 'خطای سرور ' + status + (msg ? ': ' + msg : '');
 }
 
+// Free engine: Google Translate's public web endpoint (no key; unofficial, so it may be rate-limited).
+async function translateGoogle(text, onText, signal) {
+  const url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=fa&dt=t&q=' + encodeURIComponent(text);
+  const res = await fetch(url, { signal });
+  if (!res.ok) throw new Error(res.status === 429 ? 'Google موقتاً محدود کرده؛ کمی صبر کنید یا در تنظیمات Claude را انتخاب کنید.' : 'خطای Google Translate ' + res.status);
+  const data = await res.json();
+  const out = (data?.[0] || []).map(x => x?.[0] || '').join('');
+  onText(out);
+  return out;
+}
+
 async function translate(text, ctx, onText, signal) {
+  if (cfg.engine === 'google') return translateGoogle(text, onText, signal);
   if (!cfg.key) throw new Error('کلید API وارد نشده است.');
   let user = '';
   if (ctx.en) user += '<previous_english>' + ctx.en + '</previous_english>\n<previous_persian>' + ctx.fa + '</previous_persian>\n';
@@ -329,7 +351,7 @@ function startRec() {
 
 async function start() {
   if (!SR) { showMsg('این مرورگر تشخیص گفتار ندارد. صفحه را در Safari آیپد باز کنید و در Settings › Siri، Dictation را روشن کنید.'); return; }
-  if (!cfg.key) { openSettings(); showMsg('اول کلید API را وارد کنید.'); return; }
+  if (cfg.engine === 'claude' && !cfg.key) { openSettings(); showMsg('برای Claude اول کلید API را وارد کنید، یا موتور رایگان را انتخاب کنید.'); return; }
   listening = true;
   showMsg('');
   try { startRec(); } catch (e) { listening = false; showMsg('شروع ضبط ناموفق بود: ' + e.message); return; }
@@ -393,6 +415,7 @@ function applyView() {
   feed.classList.toggle('hide-en', !cfg.english);
 }
 function openSettings() {
+  $('engine').value = cfg.engine; syncEngine();
   $('key').value = cfg.key; $('model').value = cfg.model;
   $('chunk').value = cfg.chunk; $('chunkV').textContent = cfg.chunk;
   $('size').value = cfg.size; $('sizeV').textContent = cfg.size;
@@ -401,6 +424,7 @@ function openSettings() {
   $('dlg').showModal();
 }
 function readForm() {
+  cfg.engine = $('engine').value;
   cfg.key = $('key').value.trim(); cfg.model = $('model').value;
   cfg.chunk = +$('chunk').value; cfg.size = +$('size').value;
   cfg.preview = $('preview').checked; cfg.english = $('english').checked;
@@ -410,6 +434,8 @@ function readForm() {
 $('chunk').oninput = () => $('chunkV').textContent = $('chunk').value;
 $('size').oninput = () => { $('sizeV').textContent = $('size').value; document.documentElement.style.setProperty('--fs', $('size').value + 'px'); };
 $('bSet').onclick = openSettings;
+function syncEngine() { $('claudeBox').style.display = $('engine').value === 'claude' ? 'flex' : 'none'; }
+$('engine').onchange = syncEngine;
 $('setForm').onsubmit = e => { e.preventDefault(); readForm(); $('dlg').close(); showMsg(''); };
 $('bTest').onclick = async () => {
   readForm();
@@ -425,7 +451,7 @@ $('bTest').onclick = async () => {
 };
 
 applyView();
-if (!cfg.key) setTimeout(openSettings, 300);
+if (cfg.engine === 'claude' && !cfg.key) setTimeout(openSettings, 300);
 }
 </script>
 </body>
