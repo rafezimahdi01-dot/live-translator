@@ -133,7 +133,8 @@ const SYSTEM = `You are a simultaneous interpreter for a university lecture give
 - Speech recognition makes mistakes; translate what the lecturer most likely meant.
 - For a technical term with no common Persian equivalent, write the Persian followed by the English term in parentheses, e.g. «یادگیری تقویتی (reinforcement learning)».
 - Keep numbers, formulas, code and names accurate.
-- Output only the Persian translation: no notes, quotation marks, labels or explanations.`;
+- Output only the Persian translation: no notes, quotation marks, labels or explanations.
+- Never discuss, analyse or question the input, and never write in English (except a technical term in parentheses). If the fragment is unclear, garbled or meaningless, still output your single best short Persian rendering of it and nothing else.`;
 
 function apiError(status, msg) {
   if (status === 401) return 'کلید API نامعتبر است. در تنظیمات درستش کنید.';
@@ -153,12 +154,26 @@ async function translateGoogle(text, onText, signal) {
   return out;
 }
 
+// Share of letters that are Latin rather than Persian/Arabic.
+function latinShare(t) {
+  const lat = (t.match(/[A-Za-z]/g) || []).length, fa = (t.match(/[\u0600-\u06FF]/g) || []).length;
+  return lat + fa ? lat / (lat + fa) : 0;
+}
+
 async function translate(text, ctx, onText, signal) {
   if (cfg.engine === 'google') return translateGoogle(text, onText, signal);
+  // Claude occasionally answers an unclear fragment with English commentary instead of a
+  // translation. Such output is never shown: the phrase is translated by Google instead.
+  const out = await translateClaude(text, ctx, t => { if (t.length < 12 || latinShare(t) < 0.5) onText(t); }, signal);
+  if (latinShare(out) < 0.5) return out;
+  try { return await translateGoogle(text, onText, signal); } catch { onText('…'); return '…'; }
+}
+
+async function translateClaude(text, ctx, onText, signal) {
   if (!cfg.key) throw new Error('کلید API وارد نشده است.');
   let user = '';
   if (ctx.en) user += '<previous_english>' + ctx.en + '</previous_english>\n<previous_persian>' + ctx.fa + '</previous_persian>\n';
-  user += '<text>' + text + '</text>';
+  user += '<text>' + text + '</text>\nPersian translation only:';
   const body = {
     model: cfg.model, max_tokens: 8000, stream: true, system: SYSTEM,
     output_config: { effort: 'low' },
