@@ -44,6 +44,9 @@ footer{border-top:1px solid var(--line);padding:12px 16px calc(12px + env(safe-a
 #mic.on{background:#e5383b}
 #msg{color:#e5383b;text-align:center;font-size:15px}
 #msg:empty{display:none}
+#lvlBox{display:none;width:min(420px,100%);height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+#lvlBox.on{display:block}
+#lvl{height:100%;width:0;background:#2bb673;transition:width .08s}
 dialog{border:0;border-radius:16px;padding:0;width:min(560px,94vw);background:var(--bg);color:var(--ink);box-shadow:0 20px 60px #0007}
 dialog::backdrop{background:#0008}
 .dlg{padding:20px;display:flex;flex-direction:column;gap:14px}
@@ -76,6 +79,7 @@ a{color:var(--blue)}
 
 <footer>
   <div id="msg"></div>
+  <div id="lvlBox" title="بلندی صدای دریافتی"><div id="lvl"></div></div>
   <button id="mic">🎙 شروع</button>
 </footer>
 
@@ -116,6 +120,9 @@ a{color:var(--blue)}
     <label>اندازهٔ متن فارسی: <span id="sizeV"></span>
       <input type="range" id="size" min="16" max="48" step="1">
     </label>
+    <label class="row" id="smartRow">تشخیص هوشمند جمله (فقط با Claude) <input type="checkbox" id="smart"></label>
+    <span class="hint" id="smartHint" style="margin-top:-8px">Claude خودش تشخیص می‌دهد جمله کجا تمام شده و هر جملهٔ کامل را یک‌جا ترجمه می‌کند؛ دیگر آخر یک جمله به اول جملهٔ بعد نمی‌چسبد.</span>
+    <label class="row">تقویت صدای میکروفون (آزمایشی، برای Chrome اندروید) <input type="checkbox" id="boost"></label>
     <label class="row">پیش‌نمایش ترجمهٔ کلماتی که هنوز فرستاده نشده‌اند <input type="checkbox" id="preview"></label>
     <label class="row">نمایش متن اصلی (انگلیسی/آلمانی) <input type="checkbox" id="english"></label>
     <div class="btns">
@@ -146,7 +153,8 @@ const cfg = {
   engine: store.get('engine', store.get('key', '') ? 'claude' : 'google'),
   key: store.get('key', ''), model: store.get('model', 'claude-opus-5-5'),
   chunk: store.get('chunk', 10), size: store.get('size', 26),
-  preview: store.get('preview', true), english: store.get('english', true)
+  preview: store.get('preview', true), english: store.get('english', true),
+  smart: store.get('smart', true), boost: store.get('boost', false)
 };
 const FALLBACK_OK = { 'claude-opus-5-5': true, 'claude-sonnet-5-5': true, 'claude-haiku-5-5': false };
 
@@ -230,6 +238,56 @@ async function translateClaude(text, ctx, onText, signal) {
   return out;
 }
 
+/* ---------- smart sentence segmentation (Claude) ---------- */
+const SMART_SYSTEM = name => `You are a simultaneous interpreter for a university lecture given in ${name}. You receive the newest stretch of live speech-recognition text in <text>. It has no reliable punctuation. Your job is to find where sentences end and translate whole sentences into natural, fluent Persian (Farsi).
+
+Return JSON:
+- "sentences": the complete sentences at the start of <text>, in order. "source" must repeat the words of <text> exactly, in order, with no word left out, added or changed, so that the sources joined together are exactly the beginning of <text>. "persian" is its translation.
+- "rest_persian": a tentative Persian translation of the words after the last complete sentence (empty if none).
+
+How to decide:
+- A sentence is complete when its meaning and grammar are finished and the next words clearly start something new (a new subject, a new question, "so", "now", "okay", etc.). In German, a clause is usually not complete until its final verb has come.
+- The last words of <text> are often a sentence still being spoken: leave them out of "sentences" unless <paused/> is present, which means the speaker stopped and the text so far may be complete.
+- If <text> is longer than about 25 words and contains no sentence end, return its longest beginning that ends at a natural clause boundary as one sentence, so the student is never kept waiting.
+- Use <previous_persian> only so your translation continues it naturally; never translate it again.
+- Speech recognition makes mistakes; translate what the lecturer most likely meant. For a technical term with no common Persian equivalent, write the Persian followed by the original ${name} term in parentheses. Keep numbers, formulas and names accurate.
+- "persian" fields contain only Persian translation: never comments, analysis or ${name} text (apart from a technical term in parentheses).`;
+
+const SMART_SCHEMA = {
+  type: 'object',
+  properties: {
+    sentences: { type: 'array', items: { type: 'object', properties: { source: { type: 'string' }, persian: { type: 'string' } }, required: ['source', 'persian'], additionalProperties: false } },
+    rest_persian: { type: 'string' }
+  },
+  required: ['sentences', 'rest_persian'],
+  additionalProperties: false
+};
+
+async function claudeSegment(text, ctx, paused, signal) {
+  let user = '';
+  if (ctx.fa) user += '<previous_persian>' + ctx.fa + '</previous_persian>\n';
+  user += '<text>' + text + '</text>' + (paused ? '\n<paused/>' : '');
+  const body = {
+    model: cfg.model, max_tokens: 8000, system: SMART_SYSTEM(LANGS[cfg.lang].name),
+    output_config: { effort: 'low', format: { type: 'json_schema', schema: SMART_SCHEMA } },
+    messages: [{ role: 'user', content: user }]
+  };
+  const headers = {
+    'content-type': 'application/json', 'x-api-key': cfg.key,
+    'anthropic-version': '2026-10-21', 'anthropic-dangerous-direct-browser-access': 'true'
+  };
+  if (FALLBACK_OK[cfg.model]) { body.fallbacks = 'default'; headers['anthropic-beta'] = 'server-side-fallback-2026-07-01'; }
+  const res = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers, body: JSON.stringify(body), signal });
+  if (!res.ok) {
+    let m = ''; try { m = (await res.json()).error?.message || ''; } catch {}
+    throw new Error(apiError(res.status, m));
+  }
+  const msg = await res.json();
+  if (msg.stop_reason === 'refusal') throw new Error('refusal');
+  const block = (msg.content || []).find(b => b.type === 'text');
+  return JSON.parse(block.text);
+}
+
 /* ---------- transcript feed ---------- */
 const feed = $('feed'), live = $('live');
 const segs = [];
@@ -252,6 +310,25 @@ function addSegment(en) {
   const s = { en, fa: '', el };
   segs.push(s);
   run(s, context());
+  toBottom();
+}
+
+// A sentence that smart mode already translated. Commentary instead of Persian is
+// replaced by a Google translation, as in translate().
+function addDone(src, fa) {
+  $('empty').style.display = 'none';
+  const el = document.createElement('div');
+  el.className = 'seg';
+  el.innerHTML = '<div class="fa"></div><div class="en"></div>';
+  el.querySelector('.en').textContent = src;
+  const s = { en: src, fa, el };
+  el.querySelector('.fa').textContent = fa;
+  feed.insertBefore(el, live);
+  segs.push(s);
+  if (!fa.trim() || latinShare(fa) >= 0.5) {
+    el.className = 'seg wait'; el.querySelector('.fa').textContent = '…';
+    translateGoogle(src, t => { s.fa = t; el.querySelector('.fa').textContent = t; }).then(() => el.className = 'seg').catch(() => run(s, context()));
+  }
   toBottom();
 }
 
@@ -302,9 +379,9 @@ function onResult(e) {
   if (committed > words.length) committed = words.length;
   lastEvent = Date.now();
   if (!waitingSince && words.length > committed) waitingSince = Date.now();
-  maybeCommit(false);
+  if (smartOn()) smartStep(false);
+  else { maybeCommit(false); preview(); }
   showLive();
-  preview();
 }
 
 // Safari keeps correcting words it already heard ("can not" -> "cannot"), which shifts
@@ -333,9 +410,11 @@ function maybeCommit(force) {
   if (pending <= 0) return;
   const N = cfg.chunk;
   const aged = waitingSince && Date.now() - waitingSince > 3000;
-  if (!force && pending < N && !(aged && pending >= 3)) return;
-  let cut = stable;
-  if (!force && pending >= N) {
+  // The recognizer marks the end of an utterance (a pause) as final: a natural place to cut.
+  const atPause = !force && finalWords - committed >= 3;
+  if (!force && !atPause && pending < N && !(aged && pending >= 3)) return;
+  let cut = atPause ? finalWords : stable;
+  if (!force && !atPause && pending >= N) {
     const lo = committed + Math.max(3, Math.round(N * 0.6));
     const hi = Math.min(stable, committed + Math.round(N * 1.5));
     cut = hi;
@@ -352,6 +431,57 @@ function maybeCommit(force) {
   $('liveFa').textContent = '';
   addSegment(chunk);
   showLive();
+}
+
+const smartOn = () => cfg.engine === 'claude' && cfg.smart;
+let smartBusy = false, smartSentAt = 0, smartSentLen = 0, pausedLen = -1, session = 0;
+
+// Smart mode: send the words not yet translated to Claude, which returns the sentences
+// that are finished (already translated) and leaves the unfinished one for next time.
+function smartStep(paused) {
+  if (smartBusy) return;
+  const start = committed;
+  const pending = words.slice(start);
+  if (!pending.length) return;
+  const grown = pending.length - smartSentLen;
+  if (!paused && (grown < 4 || Date.now() - smartSentAt < 700)) return;
+  if (paused && pending.length === pausedLen) { maybeCommit(true); pausedLen = -1; return; } // Claude kept it back even after a pause
+  if (paused) pausedLen = pending.length;
+  // Very long stretch with no sentence found: fall back to cutting it by length.
+  if (pending.length > 45) { maybeCommit(false); return; }
+  smartBusy = true; smartSentAt = Date.now(); smartSentLen = pending.length;
+  const sess = session;
+  const snapshot = pending.map(norm);
+  claudeSegment(pending.join(' '), context(), paused, undefined).then(r => {
+    if (sess !== session || committed !== start) return;   // the text moved on meanwhile; ask again
+    let n = 0;
+    const done = [];
+    for (const x of r.sentences || []) {
+      const k = x.source.split(/\s+/).filter(Boolean).length;
+      if (!k) continue;
+      // The words must be the ones we sent, and the last unsettled word is kept back
+      // unless the speaker paused.
+      const end = n + k;
+      if (end > snapshot.length) break;
+      if (norm(x.source.split(/\s+/).filter(Boolean).pop()) !== snapshot[end - 1]) break;
+      if (!paused && start + end > words.length - 1) break;
+      done.push([words.slice(start + n, start + end).join(' '), x.persian]);
+      n = end;
+    }
+    if (n) {
+      committed = start + n;
+      anchor = words.slice(Math.max(0, committed - 3), committed).map(norm);
+      waitingSince = words.length > committed ? Date.now() : 0;
+      smartSentLen = 0; pausedLen = -1;
+      done.forEach(([src, fa]) => addDone(src, fa));
+    }
+    $('liveFa').textContent = words.length > committed ? (r.rest_persian || '') : '';
+    showLive();
+  }).catch(e => {
+    console.warn('smart', e);
+    if (/کلید|اعتبار/.test(e.message)) showMsg(e.message);
+    maybeCommit(true);                                 // fall back to plain translation
+  }).finally(() => { smartBusy = false; });
 }
 
 function showLive() {
@@ -377,7 +507,43 @@ function preview() {
   }, ctl.signal).then(t => { if (!ctl.signal.aborted) el.textContent = t; }).catch(() => {});
 }
 
-function resetSession() { words = []; finalWords = 0; committed = 0; waitingSince = 0; anchor = []; }
+function resetSession() { words = []; finalWords = 0; committed = 0; waitingSince = 0; anchor = []; smartSentLen = 0; pausedLen = -1; session++; }
+
+/* ---------- microphone boost (experimental) ----------
+   Recent Chrome can recognise speech from an audio track given to start(). The track is
+   the microphone made louder and evened out (gain + compressor), and also drives the
+   level bar. Where the browser can't take a track, the option turns itself off. */
+let audio = null;
+async function setupBoost() {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { autoGainControl: true, noiseSuppression: true, echoCancellation: false, channelCount: 1 } });
+  const ctx = new AudioContext();
+  const src = ctx.createMediaStreamSource(stream);
+  const gain = ctx.createGain(); gain.gain.value = 3;
+  const comp = ctx.createDynamicsCompressor();
+  comp.threshold.value = -35; comp.knee.value = 10; comp.ratio.value = 6; comp.attack.value = 0.003; comp.release.value = 0.25;
+  const dest = ctx.createMediaStreamDestination();
+  const an = ctx.createAnalyser(); an.fftSize = 512;
+  src.connect(gain); gain.connect(comp); comp.connect(dest); comp.connect(an);
+  const buf = new Float32Array(an.fftSize);
+  let raf = 0;
+  const draw = () => {
+    an.getFloatTimeDomainData(buf);
+    let sum = 0; for (const v of buf) sum += v * v;
+    $('lvl').style.width = Math.min(100, Math.sqrt(sum / buf.length) * 400) + '%';
+    raf = requestAnimationFrame(draw);
+  };
+  draw();
+  $('lvlBox').classList.add('on');
+  audio = { stream, ctx, track: dest.stream.getAudioTracks()[0], stopDraw: () => cancelAnimationFrame(raf) };
+}
+function teardownBoost() {
+  if (!audio) return;
+  audio.stopDraw();
+  audio.stream.getTracks().forEach(t => t.stop());
+  try { audio.ctx.close(); } catch {}
+  audio = null;
+  $('lvlBox').classList.remove('on');
+}
 
 function startRec() {
   resetSession();
@@ -391,6 +557,10 @@ function startRec() {
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
       stop();
       showMsg(ANDROID ? 'اجازهٔ میکروفون داده نشد. در Chrome روی آیکن کنار آدرس بزنید › Permissions › Microphone › Allow.' : 'اجازهٔ میکروفون داده نشد. در Settings › Safari › Microphone اجازه را بدهید و مطمئن شوید Siri & Dictation روشن است.');
+    } else if (e.error === 'audio-capture' && audio) {
+      // This browser can't listen through the boosted track: drop the boost and go on.
+      teardownBoost(); cfg.boost = false; store.set('boost', false);
+      showMsg('تقویت صدا روی این مرورگر پشتیبانی نمی‌شود و خاموش شد.');
     } else if (e.error === 'network') {
       showMsg('اتصال تشخیص گفتار قطع شد؛ دوباره وصل می‌شوم…');
     }
@@ -403,7 +573,7 @@ function startRec() {
     // Restart at once so as few words as possible are lost; retry shortly if Safari refuses.
     if (listening) { try { startRec(); } catch { setTimeout(() => { if (listening) { try { startRec(); } catch {} } }, 150); } }
   };
-  rec.start();
+  if (audio) rec.start(audio.track); else rec.start();
 }
 
 async function start() {
@@ -411,12 +581,17 @@ async function start() {
   if (cfg.engine === 'claude' && !cfg.key) { openSettings(); showMsg('برای Claude اول کلید API را وارد کنید، یا موتور رایگان را انتخاب کنید.'); return; }
   listening = true;
   showMsg('');
+  if (cfg.boost && !audio) {
+    try { await setupBoost(); } catch { teardownBoost(); showMsg('تقویت صدا راه نیفتاد؛ بدون آن ادامه می‌دهم.'); }
+  }
   try { startRec(); } catch (e) { listening = false; showMsg('شروع ضبط ناموفق بود: ' + e.message); return; }
   $('mic').textContent = '■ توقف'; $('mic').classList.add('on'); $('dot').classList.add('on');
   tick = setInterval(() => {
     if (!listening) return;
-    if (Date.now() - lastEvent > 1000) maybeCommit(true);  // a real pause: send everything
-    else maybeCommit(false);                               // otherwise send when a chunk is due
+    const paused = Date.now() - lastEvent > 1000;
+    if (smartOn()) smartStep(paused);
+    else if (paused) maybeCommit(true);   // a real pause: send everything
+    else maybeCommit(false);              // otherwise send when a chunk is due
   }, 400);
   try { wake = await navigator.wakeLock?.request('screen'); } catch {}
 }
@@ -425,6 +600,7 @@ function stop() {
   listening = false;
   clearInterval(tick);
   try { rec?.stop(); } catch {}
+  teardownBoost();
   $('mic').textContent = '🎙 شروع'; $('mic').classList.remove('on'); $('dot').classList.remove('on');
   try { wake?.release(); } catch {}
   wake = null;
@@ -473,6 +649,7 @@ function applyView() {
   feed.classList.toggle('hide-en', !cfg.english);
 }
 function openSettings() {
+  $('smart').checked = cfg.smart; $('boost').checked = cfg.boost;
   $('lang').value = cfg.lang;
   $('engine').value = cfg.engine; syncEngine();
   $('key').value = cfg.key; $('model').value = cfg.model;
@@ -483,6 +660,7 @@ function openSettings() {
   $('dlg').showModal();
 }
 function readForm() {
+  cfg.smart = $('smart').checked; cfg.boost = $('boost').checked;
   cfg.lang = $('lang').value;
   cfg.engine = $('engine').value;
   cfg.key = $('key').value.trim(); cfg.model = $('model').value;
@@ -500,7 +678,7 @@ $('bLang').onclick = () => {
   store.set('lang', cfg.lang); applyView();
   showMsg(cfg.lang === 'de' ? 'زبان استاد: آلمانی' : 'زبان استاد: انگلیسی');
 };
-function syncEngine() { $('claudeBox').style.display = $('engine').value === 'claude' ? 'flex' : 'none'; }
+function syncEngine() { const c = $('engine').value === 'claude'; $('claudeBox').style.display = c ? 'flex' : 'none'; $('smartRow').style.display = $('smartHint').style.display = c ? '' : 'none'; }
 $('engine').onchange = syncEngine;
 $('setForm').onsubmit = e => { e.preventDefault(); readForm(); $('dlg').close(); showMsg(''); };
 $('bTest').onclick = async () => {
