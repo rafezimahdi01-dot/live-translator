@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>مترجم زنده کلاس</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1622);--ink:light-dark(#10223a,#eef3f9);--soft:light-dark(#5b6b80,#93a3b8);--card:light-dark(#f1f5fa,#172233);--line:light-dark(#d9e2ec,#263449);--acc:#ff6a1a;--blue:#2f8fd8;--fs:26px}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Vazirmatn,system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+header{display:flex;align-items:center;gap:8px;padding:10px 16px;border-bottom:1px solid var(--line)}
+h1{font-size:20px;margin:0;font-weight:800;flex:1}
+#dot{width:10px;height:10px;border-radius:50%;background:var(--soft);display:inline-block;margin-inline-start:8px;vertical-align:middle}
+#dot.on{background:#e5383b;animation:p 1.2s infinite}
+@keyframes p{50%{opacity:.35}}
+@media(prefers-reduced-motion:reduce){#dot.on{animation:none}}
+button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 14px;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+button:disabled{opacity:.45}
+#feed{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:12px;scroll-behavior:smooth}
+.seg{max-width:1100px;width:100%;margin:0 auto}
+.fa{font-size:var(--fs);line-height:1.7;font-weight:600}
+.en{direction:ltr;text-align:left;color:var(--soft);font-size:calc(var(--fs)*.58);line-height:1.5;font-family:system-ui,sans-serif}
+.hide-en .en{display:none}
+.seg.wait .fa{color:var(--soft)}
+.seg.err .fa{color:#e5383b;font-size:16px}
+.seg.err button{min-height:36px;margin-inline-start:8px;font-size:14px}
+#live{border:2px dashed var(--line);border-radius:12px;padding:10px 12px}
+#live .fa{color:var(--soft)}
+#live:empty,#live.empty{display:none}
+#empty{margin:auto;text-align:center;color:var(--soft);max-width:520px}
+#empty b{color:var(--ink);font-size:22px;display:block;margin-bottom:6px}
+footer{border-top:1px solid var(--line);padding:12px 16px calc(12px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:8px;background:var(--bg)}
+#mic{background:var(--blue);color:#fff;border:0;font-size:22px;font-weight:800;min-height:60px;width:min(420px,100%);border-radius:16px}
+#mic.on{background:#e5383b}
+#msg{color:#e5383b;text-align:center;font-size:15px}
+#msg:empty{display:none}
+dialog{border:0;border-radius:16px;padding:0;width:min(560px,94vw);background:var(--bg);color:var(--ink);box-shadow:0 20px 60px #0007}
+dialog::backdrop{background:#0008}
+.dlg{padding:20px;display:flex;flex-direction:column;gap:14px}
+.dlg h2{margin:0;font-size:22px}
+label{display:flex;flex-direction:column;gap:6px;font-weight:600}
+label.row{flex-direction:row;align-items:center;justify-content:space-between;font-weight:400}
+input[type=password],input[type=text],select{font:inherit;font-size:16px;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 12px;direction:ltr}
+input[type=checkbox]{width:26px;height:26px}
+input[type=range]{width:100%}
+.hint{color:var(--soft);font-size:14px;font-weight:400}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.btns .main{background:var(--blue);color:#fff;border:0;flex:1}
+a{color:var(--blue)}
+</style>
+</head>
+<body>
+<header>
+  <h1>مترجم زنده کلاس <span id="dot"></span></h1>
+  <button id="bCopy" title="کپی کل متن">کپی</button>
+  <button id="bSave" title="ذخیره به فایل">ذخیره</button>
+  <button id="bClear" title="پاک کردن">پاک</button>
+  <button id="bSet" title="تنظیمات">تنظیمات</button>
+</header>
+
+<main id="feed">
+  <div id="empty"><b>آماده‌ام</b>دکمهٔ «شروع» را بزنید و آیپد را رو به استاد بگذارید. ترجمهٔ فارسی هر چند کلمه یک‌بار، حتی وسط صحبت پیوسته، این‌جا ظاهر می‌شود.</div>
+  <div id="live" class="seg empty"><div class="fa" id="liveFa"></div><div class="en" id="liveEn"></div></div>
+</main>
+
+<footer>
+  <div id="msg"></div>
+  <button id="mic">🎙 شروع</button>
+</footer>
+
+<dialog id="dlg">
+  <form class="dlg" id="setForm">
+    <h2>تنظیمات</h2>
+    <label>کلید API شرکت Anthropic
+      <input type="password" id="key" autocomplete="off" placeholder="sk-ant-...">
+      <span class="hint">از <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a> بسازید. فقط در همین مرورگرِ همین آیپد ذخیره می‌شود و مستقیم به Anthropic فرستاده می‌شود.</span>
+    </label>
+    <label>مدل ترجمه
+      <select id="model" dir="rtl">
+        <option value="claude-opus-5-5">Claude Opus 5.5 — بهترین کیفیت</option>
+        <option value="claude-sonnet-5-5">Claude Sonnet 5.5 — متعادل</option>
+        <option value="claude-haiku-5-5">Claude Haiku 5.5 — سریع‌ترین و ارزان‌ترین</option>
+      </select>
+    </label>
+    <label>طول هر تکه برای ترجمه: <span id="chunkV"></span> کلمه
+      <input type="range" id="chunk" min="5" max="20" step="1">
+      <span class="hint">کمتر = ترجمهٔ زودتر ولی تکه‌تکه‌تر. اگر تا ۳ ثانیه تکه کامل نشود، همان مقدار فرستاده می‌شود.</span>
+    </label>
+    <label>اندازهٔ متن فارسی: <span id="sizeV"></span>
+      <input type="range" id="size" min="16" max="48" step="1">
+    </label>
+    <label class="row">پیش‌نمایش ترجمهٔ کلماتی که هنوز فرستاده نشده‌اند <input type="checkbox" id="preview"></label>
+    <label class="row">نمایش متن انگلیسی <input type="checkbox" id="english"></label>
+    <div class="btns">
+      <button type="button" id="bTest">آزمایش کلید</button>
+      <button type="submit" class="main">ذخیره</button>
+    </div>
+    <div class="hint" id="testOut"></div>
+  </form>
+</dialog>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('lt.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('lt.' + k, JSON.stringify(v)); } catch {} }
+};
+const cfg = {
+  key: store.get('key', ''), model: store.get('model', 'claude-opus-5-5'),
+  chunk: store.get('chunk', 10), size: store.get('size', 26),
+  preview: store.get('preview', true), english: store.get('english', true)
+};
+const FALLBACK_OK = { 'claude-opus-5-5': true, 'claude-sonnet-5-5': true, 'claude-haiku-5-5': false };
+
+const SYSTEM = `You are a simultaneous interpreter for a university lecture given in English. The speech arrives as short fragments cut from continuous talk at arbitrary points, produced by live speech recognition. Translate the fragment inside <text> into natural, fluent Persian (Farsi) that a student can read at a glance.
+
+- The fragment may begin or end in the middle of a sentence. Translate only what it contains, phrased so it reads as a natural continuation of <previous_persian>. Do not repeat anything already translated there and do not guess words that were not said yet.
+- Speech recognition makes mistakes; translate what the lecturer most likely meant.
+- For a technical term with no common Persian equivalent, write the Persian followed by the English term in parentheses, e.g. «یادگیری تقویتی (reinforcement learning)».
+- Keep numbers, formulas, code and names accurate.
+- Output only the Persian translation: no notes, quotation marks, labels or explanations.`;
+
+function apiError(status, msg) {
+  if (status === 401) return 'کلید API نامعتبر است. در تنظیمات درستش کنید.';
+  if (status === 429) return 'تعداد درخواست‌ها زیاد است؛ چند لحظه صبر کنید.';
+  if (status === 400 && /credit|balance/i.test(msg)) return 'اعتبار حساب Anthropic تمام شده است.';
+  return 'خطای سرور ' + status + (msg ? ': ' + msg : '');
+}
+
+async function translate(text, ctx, onText, signal) {
+  if (!cfg.key) throw new Error('کلید API وارد نشده است.');
+  let user = '';
+  if (ctx.en) user += '<previous_english>' + ctx.en + '</previous_english>\n<previous_persian>' + ctx.fa + '</previous_persian>\n';
+  user += '<text>' + text + '</text>';
+  const body = {
+    model: cfg.model, max_tokens: 8000, stream: true, system: SYSTEM,
+    output_config: { effort: 'low' },
+    messages: [{ role: 'user', content: user }]
+  };
+  const headers = {
+    'content-type': 'application/json', 'x-api-key': cfg.key,
+    'anthropic-version': '2026-10-21', 'anthropic-dangerous-direct-browser-access': 'true'
+  };
+  if (FALLBACK_OK[cfg.model]) { body.fallbacks = 'default'; headers['anthropic-beta'] = 'server-side-fallback-2026-07-01'; }
+  const res = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers, body: JSON.stringify(body), signal });
+  if (!res.ok) {
+    let m = ''; try { m = (await res.json()).error?.message || ''; } catch {}
+    throw new Error(apiError(res.status, m));
+  }
+  const reader = res.body.getReader(), dec = new TextDecoder();
+  let buf = '', out = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      if (!line.startsWith('data:')) continue;
+      let ev; try { ev = JSON.parse(line.slice(5)); } catch { continue; }
+      if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta') { out += ev.delta.text; onText(out); }
+      else if (ev.type === 'error') throw new Error(ev.error?.message || 'خطای API');
+    }
+  }
+  return out;
+}
+
+/* ---------- transcript feed ---------- */
+const feed = $('feed'), live = $('live');
+const segs = [];
+let stick = true;
+feed.addEventListener('scroll', () => { stick = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80; });
+const toBottom = () => { if (stick) feed.scrollTop = feed.scrollHeight; };
+
+function context() {
+  const last = segs.slice(-2).filter(s => s.fa);
+  return { en: last.map(s => s.en).join(' '), fa: last.map(s => s.fa).join(' ') };
+}
+
+function addSegment(en) {
+  $('empty').style.display = 'none';
+  const el = document.createElement('div');
+  el.className = 'seg wait';
+  el.innerHTML = '<div class="fa">…</div><div class="en"></div>';
+  el.querySelector('.en').textContent = en;
+  feed.insertBefore(el, live);
+  const s = { en, fa: '', el };
+  segs.push(s);
+  run(s, context());
+  toBottom();
+}
+
+function run(s, ctx) {
+  const fa = s.el.querySelector('.fa');
+  s.el.className = 'seg wait';
+  translate(s.en, ctx, t => { s.fa = t; fa.textContent = t; toBottom(); })
+    .then(t => { s.fa = t; fa.textContent = t || '—'; s.el.className = 'seg'; toBottom(); })
+    .catch(e => {
+      s.el.className = 'seg err';
+      fa.textContent = '⚠︎ ' + e.message;
+      const b = document.createElement('button');
+      b.textContent = 'تلاش دوباره';
+      b.onclick = () => { fa.textContent = '…'; run(s, ctx); };
+      fa.append(b);
+      if (/کلید|اعتبار/.test(e.message)) showMsg(e.message);
+    });
+}
+
+/* ---------- speech recognition & chunking ---------- */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const CONJ = new Set(['and','but','so','because','which','that','when','where','while','if','or','although','since','however','who','whereas','therefore']);
+let rec = null, listening = false;
+let words = [], finalWords = 0, committed = 0, lastEvent = 0, waitingSince = 0;
+let tick = null, wake = null;
+let prevCtl = null, lastPrev = 0;
+
+// Joins the recognizer's result list into one transcript. iOS sometimes repeats the
+// earlier text at the start of a later result, so a result that already contains
+// everything before it replaces it rather than being appended.
+function merge(full, t) {
+  if (!full) return t;
+  if (t.toLowerCase().startsWith(full.toLowerCase())) return t;
+  return full + ' ' + t;
+}
+
+function onResult(e) {
+  let full = '', fin = '';
+  for (let i = 0; i < e.results.length; i++) {
+    const t = e.results[i][0].transcript.trim();
+    if (!t) continue;
+    full = merge(full, t);
+    if (e.results[i].isFinal) fin = full;
+  }
+  words = full.split(/\s+/).filter(Boolean);
+  finalWords = fin ? fin.split(/\s+/).filter(Boolean).length : 0;
+  if (committed > words.length) committed = words.length;
+  lastEvent = Date.now();
+  if (!waitingSince && words.length > committed) waitingSince = Date.now();
+  maybeCommit(false);
+  showLive();
+  preview();
+}
+
+// Sends the next chunk once enough settled words have piled up. The lecturer never
+// pauses, so chunks are cut by length, preferring a punctuation mark or a joining
+// word ("and", "because", ...) near the target length. The last two words of the
+// live guess are still changing, so they wait for the next chunk.
+function maybeCommit(force) {
+  const stable = force ? words.length : Math.max(finalWords, words.length - 2);
+  const pending = stable - committed;
+  if (pending <= 0) return;
+  const N = cfg.chunk;
+  const aged = waitingSince && Date.now() - waitingSince > 3000;
+  if (!force && pending < N && !(aged && pending >= 3)) return;
+  let cut = stable;
+  if (!force && pending >= N) {
+    const lo = committed + Math.max(3, Math.round(N * 0.6));
+    const hi = Math.min(stable, committed + Math.round(N * 1.5));
+    cut = hi;
+    for (let i = hi; i >= lo; i--) {
+      if (/[.?!,;:]$/.test(words[i - 1])) { cut = i; break; }
+      if (i < words.length && CONJ.has(words[i].toLowerCase().replace(/[^a-z']/g, ''))) { cut = i; break; }
+    }
+  }
+  const chunk = words.slice(committed, cut).join(' ');
+  committed = cut;
+  waitingSince = words.length > committed ? Date.now() : 0;
+  if (prevCtl) { prevCtl.abort(); prevCtl = null; }
+  $('liveFa').textContent = '';
+  addSegment(chunk);
+  showLive();
+}
+
+function showLive() {
+  const tail = words.slice(committed).join(' ');
+  $('liveEn').textContent = tail;
+  live.classList.toggle('empty', !tail);
+  if (!tail) $('liveFa').textContent = '';
+  toBottom();
+}
+
+// Faded translation of the words not yet sent, at most about once a second.
+function preview() {
+  if (!cfg.preview) return;
+  const tail = words.slice(committed);
+  if (tail.length < 4 || Date.now() - lastPrev < 1200) return;
+  lastPrev = Date.now();
+  if (prevCtl) prevCtl.abort();
+  const ctl = prevCtl = new AbortController();
+  const el = $('liveFa');
+  translate(tail.join(' '), context(), t => {
+    if (ctl.signal.aborted) return;
+    if (t.length >= el.textContent.length) { el.textContent = t; toBottom(); }
+  }, ctl.signal).then(t => { if (!ctl.signal.aborted) el.textContent = t; }).catch(() => {});
+}
+
+function resetSession() { words = []; finalWords = 0; committed = 0; waitingSince = 0; }
+
+function startRec() {
+  resetSession();
+  rec = new SR();
+  rec.lang = 'en-US';
+  rec.continuous = true;
+  rec.interimResults = true;
+  rec.maxAlternatives = 1;
+  rec.onresult = onResult;
+  rec.onerror = e => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+      stop();
+      showMsg('اجازهٔ میکروفون داده نشد. در Settings › Safari › Microphone اجازه را بدهید و مطمئن شوید Siri & Dictation روشن است.');
+    } else if (e.error === 'network') {
+      showMsg('اتصال تشخیص گفتار قطع شد؛ دوباره وصل می‌شوم…');
+    }
+  };
+  // Safari ends recognition every so often; whatever was heard is sent and listening resumes.
+  rec.onend = () => {
+    maybeCommit(true);
+    resetSession();
+    showLive();
+    if (listening) setTimeout(() => { if (listening) { try { startRec(); } catch {} } }, 60);
+  };
+  rec.start();
+}
+
+async function start() {
+  if (!SR) { showMsg('این مرورگر تشخیص گفتار ندارد. صفحه را در Safari آیپد باز کنید و در Settings › Siri، Dictation را روشن کنید.'); return; }
+  if (!cfg.key) { openSettings(); showMsg('اول کلید API را وارد کنید.'); return; }
+  listening = true;
+  showMsg('');
+  try { startRec(); } catch (e) { listening = false; showMsg('شروع ضبط ناموفق بود: ' + e.message); return; }
+  $('mic').textContent = '■ توقف'; $('mic').classList.add('on'); $('dot').classList.add('on');
+  tick = setInterval(() => {
+    if (!listening) return;
+    if (Date.now() - lastEvent > 1000) maybeCommit(true);  // a real pause: send everything
+    else maybeCommit(false);                               // otherwise send when a chunk is due
+  }, 400);
+  try { wake = await navigator.wakeLock?.request('screen'); } catch {}
+}
+
+function stop() {
+  listening = false;
+  clearInterval(tick);
+  try { rec?.stop(); } catch {}
+  $('mic').textContent = '🎙 شروع'; $('mic').classList.remove('on'); $('dot').classList.remove('on');
+  try { wake?.release(); } catch {}
+  wake = null;
+}
+
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState === 'visible' && listening) {
+    try { wake = await navigator.wakeLock?.request('screen'); } catch {}
+  }
+});
+
+function showMsg(t) { $('msg').textContent = t; }
+
+$('mic').onclick = () => listening ? stop() : start();
+
+/* ---------- transcript export ---------- */
+const transcript = () => segs.map(s => s.fa + '\n' + s.en).join('\n\n');
+$('bCopy').onclick = async () => {
+  try { await navigator.clipboard.writeText(transcript()); $('bCopy').textContent = 'کپی شد ✓'; }
+  catch { $('bCopy').textContent = 'ناموفق'; }
+  setTimeout(() => $('bCopy').textContent = 'کپی', 1500);
+};
+$('bSave').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([transcript()], { type: 'text/plain;charset=utf-8' }));
+  a.download = 'lecture-' + new Date().toLocaleDateString('en-CA') + '.txt';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+};
+$('bClear').onclick = () => {
+  if (!segs.length) return;
+  if ($('bClear').dataset.sure !== '1') {
+    $('bClear').dataset.sure = '1'; $('bClear').textContent = 'مطمئنید؟';
+    setTimeout(() => { $('bClear').dataset.sure = ''; $('bClear').textContent = 'پاک'; }, 2500);
+    return;
+  }
+  segs.splice(0).forEach(s => s.el.remove());
+  $('empty').style.display = '';
+  $('bClear').dataset.sure = ''; $('bClear').textContent = 'پاک';
+};
+
+/* ---------- settings ---------- */
+function applyView() {
+  document.documentElement.style.setProperty('--fs', cfg.size + 'px');
+  feed.classList.toggle('hide-en', !cfg.english);
+}
+function openSettings() {
+  $('key').value = cfg.key; $('model').value = cfg.model;
+  $('chunk').value = cfg.chunk; $('chunkV').textContent = cfg.chunk;
+  $('size').value = cfg.size; $('sizeV').textContent = cfg.size;
+  $('preview').checked = cfg.preview; $('english').checked = cfg.english;
+  $('testOut').textContent = '';
+  $('dlg').showModal();
+}
+function readForm() {
+  cfg.key = $('key').value.trim(); cfg.model = $('model').value;
+  cfg.chunk = +$('chunk').value; cfg.size = +$('size').value;
+  cfg.preview = $('preview').checked; cfg.english = $('english').checked;
+  for (const k of Object.keys(cfg)) store.set(k, cfg[k]);
+  applyView();
+}
+$('chunk').oninput = () => $('chunkV').textContent = $('chunk').value;
+$('size').oninput = () => { $('sizeV').textContent = $('size').value; document.documentElement.style.setProperty('--fs', $('size').value + 'px'); };
+$('bSet').onclick = openSettings;
+$('setForm').onsubmit = e => { e.preventDefault(); readForm(); $('dlg').close(); showMsg(''); };
+$('bTest').onclick = async () => {
+  readForm();
+  const out = $('testOut');
+  out.textContent = 'در حال آزمایش…';
+  const t0 = performance.now();
+  try {
+    let first = 0;
+    const r = await translate('Today we are going to talk about neural networks and how they learn from data.', { en: '', fa: '' },
+      t => { if (!first) first = performance.now(); out.textContent = t; });
+    out.textContent = '✓ ' + r + '  (شروع پاسخ: ' + ((first - t0) / 1000).toFixed(1) + ' ثانیه)';
+  } catch (e) { out.textContent = '✗ ' + e.message; }
+};
+
+applyView();
+if (!cfg.key) setTimeout(openSettings, 300);
+}
+</script>
+</body>
+</html>
